@@ -1,0 +1,15 @@
+{
+  "name": "lancalls",
+  "version": "1.0.0",
+  "description": "Zero-dependency LAN-based WebRTC video call web application",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "start:http": "node server.js --http",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
