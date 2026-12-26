@@ -51,7 +51,7 @@ export function parseArgs(argv) {
 
   if (!Number.isFinite(args.port) || args.port === null) {
     const envPort = process.env.PORT ? Number.parseInt(process.env.PORT, 10) : NaN;
-    args.port = Number.isFinite(envPort) ? envPort : args.httpOnly ? 3000 : 8443;
+    args.port = Number.isFinite(envPort) ? envPort : args.httpOnly ? 3000 : 443;
   }
 
   return args;
@@ -174,6 +174,15 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const args = parseArgs(process.argv.slice(2));
   const app = createLanCallsServer({ httpOnly: args.httpOnly });
+
+  app.server.on('error', (err) => {
+    if (err.code === 'EACCES') {
+      console.error(`\n  Permission denied binding port ${args.port}.`);
+      console.error(`  Run with elevated privileges (e.g. sudo node server.js) or use --port 8443.\n`);
+      process.exit(1);
+    }
+    throw err;
+  });
 
   app.server.listen(args.port, args.host, () => {
     const address = app.server.address();

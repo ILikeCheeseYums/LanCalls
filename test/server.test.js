@@ -67,6 +67,11 @@ describe('LanCalls server & signaling', () => {
       httpOnly: false,
       host: '127.0.0.1',
     });
+    assert.deepEqual(parseArgs([]), {
+      port: 443,
+      httpOnly: false,
+      host: '0.0.0.0',
+    });
   });
 
   it('normalizes room names into URL-safe slugs', () => {

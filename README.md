@@ -16,7 +16,7 @@ A zero-dependency, peer-to-peer **LAN-based WebRTC video call** web application.
 npm start
 ```
 
-The server prints your local and LAN URLs (for example, `https://192.168.1.42:8443`). Open that `https://` URL on any device connected to the same local network and accept the self-signed certificate prompt once.
+The server prints your local and LAN URLs (for example, `https://192.168.1.42`). Open that `https://` URL on any device connected to the same local network and accept the self-signed certificate prompt once.
 
 ### Options
 
