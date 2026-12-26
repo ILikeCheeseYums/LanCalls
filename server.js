@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureSelfSignedCert } from './lib/certs.js';
 import { getServerUrls } from './lib/network.js';
+import { proxyHttp, proxyWebSocket } from './lib/proxy.js';
 import { SignalingHub } from './lib/signaling.js';
 import { attachWebSocketServer } from './lib/websocket.js';
 
@@ -58,17 +59,29 @@ export function parseArgs(argv) {
 }
 
 /**
- * Resolve the shared Neko virtual browser URL for LAN clients.
- * @param {Array<{ interfaceName?: string, address: string, url?: string }>} [lanUrls=[]]
+ * Resolve the upstream HTTP/HTTPS target for the same-origin `/neko/` reverse proxy.
  * @returns {string}
  */
-export function getNekoUrl(lanUrls = []) {
+export function getNekoProxyTarget() {
+  const configured = process.env.NEKO_PROXY_TARGET?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  const nekoPort = process.env.NEKO_PORT?.trim() || '8080';
+  return `http://127.0.0.1:${nekoPort}`;
+}
+
+/**
+ * Resolve the shared Neko virtual browser URL for LAN clients.
+ * Defaults to the same-origin `/neko/` proxy path so HTTPS pages can embed it without mixed content.
+ * @returns {string}
+ */
+export function getNekoUrl() {
   const configuredUrl = process.env.NEKO_URL?.trim();
   if (configuredUrl) {
     return configuredUrl.replace(/\/+$/, '');
   }
-  const nekoPort = process.env.NEKO_PORT?.trim() || '8080';
-  return `http://${lanUrls[0]?.address || 'localhost'}:${nekoPort}`;
+  return '/neko/';
 }
 
 /**
@@ -87,14 +100,25 @@ export function createLanCallsServer(options = {}) {
 
   const requestHandler = (req, res) => {
     const method = req.method || 'GET';
+    const reqUrl = new URL(req.url || '/', `${protocol}://${req.headers.host || 'localhost'}`);
+    const pathname = decodeURIComponent(reqUrl.pathname);
+
+    if (pathname === '/neko') {
+      res.writeHead(302, { Location: `/neko/${reqUrl.search}` });
+      res.end();
+      return;
+    }
+
+    if (pathname.startsWith('/neko/')) {
+      proxyHttp(req, res, getNekoProxyTarget(), protocol);
+      return;
+    }
+
     if (method !== 'GET' && method !== 'HEAD') {
       res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Method Not Allowed');
       return;
     }
-
-    const reqUrl = new URL(req.url || '/', `${protocol}://${req.headers.host || 'localhost'}`);
-    const pathname = decodeURIComponent(reqUrl.pathname);
 
     if (pathname === '/api/info') {
       const address = server.address();
@@ -105,7 +129,7 @@ export function createLanCallsServer(options = {}) {
         port: activePort,
         localUrl: urls.localUrl,
         lanUrls: urls.lanUrls,
-        nekoUrl: getNekoUrl(urls.lanUrls),
+        nekoUrl: getNekoUrl(),
         rooms: signalingHub.getPublicRooms(),
       });
       res.writeHead(200, {
@@ -168,8 +192,16 @@ export function createLanCallsServer(options = {}) {
     server = https.createServer({ key: tls.key, cert: tls.cert }, requestHandler);
   }
 
+  server.on('upgrade', (req, socket, head) => {
+    const reqUrl = new URL(req.url || '/', `${protocol}://${req.headers.host || 'localhost'}`);
+    if (reqUrl.pathname.startsWith('/neko/')) {
+      proxyWebSocket(req, socket, head, getNekoProxyTarget(), protocol);
+    }
+  });
+
   const wss = attachWebSocketServer(server, {
     path: '/ws',
+    ignorePrefixes: ['/neko/'],
     onConnection: (ws) => signalingHub.handleConnection(ws),
   });
 

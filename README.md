@@ -37,8 +37,9 @@ The script auto-detects the host's primary LAN IPv4 address for WebRTC ICE, star
 
 ### Environment Variables
 
-- `NEKO_PORT` (default `8080`): Host TCP port exposed for Neko and used in `/api/info` when `NEKO_URL` is unset.
-- `NEKO_URL`: Full URL override returned by LanCalls `/api/info` (for example, when Neko is behind an HTTPS reverse proxy).
+- `NEKO_PORT` (default `8080`): Local TCP port exposed by Neko and targeted by the `/neko/` reverse proxy when `NEKO_PROXY_TARGET` is unset.
+- `NEKO_PROXY_TARGET` (default `http://127.0.0.1:<NEKO_PORT>`): Upstream URL proxied by LanCalls at `/neko/` (same-origin HTTPS, so it embeds directly with no mixed-content errors).
+- `NEKO_URL` (default `/neko/`): Full URL override returned by LanCalls `/api/info` if you host Neko elsewhere instead of using the built-in proxy.
 - `NEKO_PASSWORD` (default `lancalls`): Viewer/user password for Neko.
 - `NEKO_PASSWORD_ADMIN` (default `admin`): Admin password for Neko.
 - `NEKO_SCREEN` (default `1280x720@30`): Virtual display resolution and frame rate.

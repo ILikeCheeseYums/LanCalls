@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ensureSelfSignedCert } from '../lib/certs.js';
 import { normalizeRoomId } from '../lib/signaling.js';
-import { createLanCallsServer, getNekoUrl, parseArgs } from '../server.js';
+import { attachWebSocketServer } from '../lib/websocket.js';
+import { createLanCallsServer, getNekoProxyTarget, getNekoUrl, parseArgs } from '../server.js';
 
 function waitForMessage(ws, predicate) {
   return new Promise((resolve, reject) => {
@@ -107,14 +109,14 @@ describe('LanCalls server & signaling', () => {
     const info = await infoRes.json();
     assert.equal(info.protocol, 'http');
     assert.equal(info.port, port);
-    assert.equal(typeof info.nekoUrl, 'string');
-    assert.match(info.nekoUrl, /^http:\/\/[^/]+:8080$/);
+    assert.equal(info.nekoUrl, '/neko/');
     assert.ok(Array.isArray(info.rooms));
   });
 
-  it('resolves nekoUrl with defaults, NEKO_PORT, and NEKO_URL overrides', async () => {
+  it('resolves nekoUrl and nekoProxyTarget with defaults and env overrides', async () => {
     const prevNekoUrl = process.env.NEKO_URL;
     const prevNekoPort = process.env.NEKO_PORT;
+    const prevProxyTarget = process.env.NEKO_PROXY_TARGET;
     const restoreEnv = (key, value) => {
       if (value === undefined) {
         delete process.env[key];
@@ -126,33 +128,95 @@ describe('LanCalls server & signaling', () => {
     try {
       delete process.env.NEKO_URL;
       delete process.env.NEKO_PORT;
+      delete process.env.NEKO_PROXY_TARGET;
 
-      assert.equal(
-        getNekoUrl([{ interfaceName: 'en0', address: '192.168.1.42' }]),
-        'http://192.168.1.42:8080'
-      );
-      assert.equal(getNekoUrl([]), 'http://localhost:8080');
+      assert.equal(getNekoUrl(), '/neko/');
+      assert.equal(getNekoProxyTarget(), 'http://127.0.0.1:8080');
 
       process.env.NEKO_PORT = '9090';
-      assert.equal(
-        getNekoUrl([{ interfaceName: 'en0', address: '192.168.1.42' }]),
-        'http://192.168.1.42:9090'
-      );
-      const portRes = await fetch(`${baseUrl}/api/info`);
-      const portInfo = await portRes.json();
-      assert.match(portInfo.nekoUrl, /^http:\/\/[^/]+:9090$/);
+      assert.equal(getNekoProxyTarget(), 'http://127.0.0.1:9090');
+
+      process.env.NEKO_PROXY_TARGET = '  http://127.0.0.1:7777///  ';
+      assert.equal(getNekoProxyTarget(), 'http://127.0.0.1:7777');
 
       process.env.NEKO_URL = '  https://browser.lan:9443///  ';
-      assert.equal(
-        getNekoUrl([{ interfaceName: 'en0', address: '192.168.1.42' }]),
-        'https://browser.lan:9443'
-      );
+      assert.equal(getNekoUrl(), 'https://browser.lan:9443');
       const urlRes = await fetch(`${baseUrl}/api/info`);
       const urlInfo = await urlRes.json();
       assert.equal(urlInfo.nekoUrl, 'https://browser.lan:9443');
     } finally {
       restoreEnv('NEKO_URL', prevNekoUrl);
       restoreEnv('NEKO_PORT', prevNekoPort);
+      restoreEnv('NEKO_PROXY_TARGET', prevProxyTarget);
+    }
+  });
+
+  it('proxies HTTP (GET/POST) and WebSocket requests under /neko/', async () => {
+    const prevProxyTarget = process.env.NEKO_PROXY_TARGET;
+    const upstream = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            method: req.method,
+            url: req.url,
+            body: Buffer.concat(chunks).toString('utf8'),
+            forwardedProto: req.headers['x-forwarded-proto'],
+          })
+        );
+      });
+    });
+
+    const upstreamWss = attachWebSocketServer(upstream, {
+      path: '/neko/api/ws',
+      onConnection: (ws) => {
+        ws.on('message', (msg) => ws.send(`echo:${msg}`));
+      },
+    });
+
+    await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    const upstreamPort = upstream.address().port;
+    process.env.NEKO_PROXY_TARGET = `http://127.0.0.1:${upstreamPort}`;
+
+    try {
+      const redirectRes = await fetch(`${baseUrl}/neko`, { redirect: 'manual' });
+      assert.equal(redirectRes.status, 302);
+      assert.equal(redirectRes.headers.get('location'), '/neko/');
+
+      const postRes = await fetch(`${baseUrl}/neko/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'test' }),
+      });
+      assert.equal(postRes.status, 200);
+      const postBody = await postRes.json();
+      assert.equal(postBody.method, 'POST');
+      assert.equal(postBody.url, '/neko/api/login');
+      assert.equal(postBody.body, JSON.stringify({ password: 'test' }));
+      assert.equal(postBody.forwardedProto, 'http');
+
+      const ws = new WebSocket(`${wsUrl.replace('/ws', '/neko/api/ws')}`);
+      const echoed = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('WS proxy timed out')), 3000);
+        ws.addEventListener('open', () => ws.send('ping-neko'));
+        ws.addEventListener('message', (event) => {
+          clearTimeout(timer);
+          resolve(event.data);
+        });
+        ws.addEventListener('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+      assert.equal(echoed, 'echo:ping-neko');
+      ws.close();
+    } finally {
+      if (prevProxyTarget === undefined) delete process.env.NEKO_PROXY_TARGET;
+      else process.env.NEKO_PROXY_TARGET = prevProxyTarget;
+      upstreamWss.closeAll();
+      await new Promise((resolve) => upstream.close(() => resolve()));
     }
   });
 

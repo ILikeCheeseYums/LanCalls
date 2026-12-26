@@ -91,13 +91,16 @@ else
     -e "NEKO_SESSION_CONTROL_PROTECTION=${NEKO_SESSION_CONTROL_PROTECTION:-false}" \
     -e "NEKO_SESSION_LOCKED_CONTROLS=${NEKO_SESSION_LOCKED_CONTROLS:-false}" \
     -e "NEKO_SESSION_INACTIVE_CURSORS=${NEKO_SESSION_INACTIVE_CURSORS:-true}" \
+    -e "NEKO_SERVER_PATH_PREFIX=${NEKO_SERVER_PATH_PREFIX:-/neko/}" \
+    -e "NEKO_SERVER_PROXY=true" \
     ghcr.io/m1k1o/neko/chromium:latest
   STOP_CMD="docker rm -f ${CONTAINER_NAME}"
 fi
 
 echo ""
 echo "Neko shared virtual browser is starting:"
-echo "  URL:            http://${NEKO_HOST_IP}:${NEKO_PORT}"
+echo "  Embedded URL:   https://${NEKO_HOST_IP}/neko/ (via LanCalls)"
+echo "  Direct URL:     http://${NEKO_HOST_IP}:${NEKO_PORT}/neko/"
 echo "  User password:  ${USER_PASSWORD}"
 echo "  Admin password: ${ADMIN_PASSWORD}"
 echo "  Host IP (ICE):  ${NEKO_HOST_IP}"

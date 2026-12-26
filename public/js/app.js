@@ -670,11 +670,12 @@ class LanCallsApp {
       return;
     }
 
-    this.nekoOpenLink.href = this.nekoUrl;
-    this.nekoFallbackLink.href = this.nekoUrl;
+    const resolvedUrl = new URL(this.nekoUrl, window.location.href);
+    this.nekoOpenLink.href = resolvedUrl.href;
+    this.nekoFallbackLink.href = resolvedUrl.href;
 
     const isMixedContent =
-      window.location.protocol === 'https:' && this.nekoUrl.startsWith('http://');
+      window.location.protocol === 'https:' && resolvedUrl.protocol === 'http:';
 
     if (isMixedContent) {
       this.nekoIframe.hidden = true;
@@ -684,7 +685,7 @@ class LanCallsApp {
       this.nekoFallback.hidden = true;
       this.nekoIframe.hidden = false;
       if (!this.nekoIframe.getAttribute('src')) {
-        this.nekoIframe.src = this.nekoUrl;
+        this.nekoIframe.src = resolvedUrl.href;
       }
     }
 
