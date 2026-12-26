@@ -43,6 +43,10 @@ The script auto-detects the host's primary LAN IPv4 address for WebRTC ICE, star
 - `NEKO_PASSWORD_ADMIN` (default `admin`): Admin password for Neko.
 - `NEKO_SCREEN` (default `1280x720@30`): Virtual display resolution and frame rate.
 - `NEKO_HOST_IP`: Explicit host LAN IPv4 address for `NEKO_WEBRTC_NAT1TO1` (auto-detected by `scripts/start-neko.sh` if unset).
+- `NEKO_SESSION_IMPLICIT_HOSTING` (default `true`): Lets any participant click/type to immediately take control without passing a lock.
+- `NEKO_SESSION_CONTROL_PROTECTION` (default `false`): Allows regular users to take control even without an admin in the room.
+- `NEKO_SESSION_LOCKED_CONTROLS` (default `false`): Starts Neko with controls unlocked for all users.
+- `NEKO_SESSION_INACTIVE_CURSORS` (default `true`): Displays other participants' cursors on screen.
 
 ### Firewall Ports
 
