@@ -49,13 +49,26 @@ ADMIN_PASSWORD="${NEKO_PASSWORD_ADMIN:-admin}"
 NEKO_SCREEN="${NEKO_SCREEN:-1280x720@30}"
 CONTAINER_NAME="lancalls-neko"
 
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Error: Docker is not installed or not on PATH." >&2
+  exit 1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Error: Docker daemon is not running (cannot connect to docker.sock)." >&2
+  echo "On macOS, install and start a container runtime first:" >&2
+  echo "  • Lightweight CLI:  brew install colima && colima start" >&2
+  echo "  • Docker Desktop:   brew install --cask docker  (then open Docker.app)" >&2
+  exit 1
+fi
+
 if docker compose version >/dev/null 2>&1; then
   docker compose -f "${COMPOSE_FILE}" up -d
   STOP_CMD="docker compose -f docker-compose.neko.yml down"
 elif command -v docker-compose >/dev/null 2>&1; then
   docker-compose -f "${COMPOSE_FILE}" up -d
   STOP_CMD="docker-compose -f docker-compose.neko.yml down"
-elif command -v docker >/dev/null 2>&1; then
+else
   docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   docker run -d \
     --name "${CONTAINER_NAME}" \
@@ -70,9 +83,6 @@ elif command -v docker >/dev/null 2>&1; then
     -e "NEKO_WEBRTC_NAT1TO1=${NEKO_HOST_IP}" \
     ghcr.io/m1k1o/neko/chromium:latest
   STOP_CMD="docker rm -f ${CONTAINER_NAME}"
-else
-  echo "Error: Docker is not installed or not on PATH." >&2
-  exit 1
 fi
 
 echo ""
