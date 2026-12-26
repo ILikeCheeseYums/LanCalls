@@ -758,6 +758,123 @@ body {
   flex-shrink: 0;
 }
 
+/* Shared Virtual Browser (Neko) Panel */
+.neko-panel {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+.neko-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.7rem 1rem;
+  border-block-end: 1px solid var(--border);
+}
+
+.neko-title-group {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.neko-title-group h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.neko-subtitle {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.neko-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.neko-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  background: #10141c;
+}
+
+#neko-iframe {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  display: block;
+}
+
+.neko-fallback {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.neko-fallback p {
+  margin: 0;
+  max-inline-size: 46ch;
+}
+
+.neko-fallback code {
+  padding: 0.12rem 0.35rem;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  font-size: 0.85em;
+}
+
+.call-workspace.has-browser .video-stage {
+  flex: 0 0 260px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  align-content: start;
+  overscroll-behavior: contain;
+}
+
+.call-workspace.has-browser .video-stage[data-count="1"],
+.call-workspace.has-browser .video-stage[data-count="2"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.call-workspace.has-browser .video-stage .video-tile {
+  min-block-size: 146px;
+  aspect-ratio: 16 / 9;
+}
+
+.call-workspace.has-browser .video-stage.has-pinned {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content max-content;
+}
+
+.call-workspace.has-browser .pinned-strip {
+  flex-direction: column;
+  overflow-x: visible;
+}
+
+.call-workspace.has-browser .pinned-strip .video-tile {
+  flex: none;
+}
+
 /* Side Panel */
 .side-panel {
   inline-size: 340px;
@@ -908,6 +1025,7 @@ body {
 
 .control-btn[aria-pressed="true"]#call-screen-btn,
 .control-btn[aria-pressed="true"]#call-hand-btn,
+.control-btn[aria-expanded="true"]#call-browser-btn,
 .control-btn[aria-expanded="true"]#call-chat-btn {
   background: var(--brand);
   border-color: transparent;
@@ -1081,6 +1199,30 @@ dialog::backdrop {
 
   .call-workspace {
     flex-direction: column;
+  }
+
+  .call-workspace.has-browser .neko-panel {
+    min-block-size: 45dvh;
+  }
+
+  .call-workspace.has-browser .video-stage {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block-end: 0.25rem;
+  }
+
+  .call-workspace.has-browser .video-stage .video-tile {
+    flex: 0 0 180px;
+    min-block-size: 102px;
+    aspect-ratio: 16 / 9;
+  }
+
+  .call-workspace.has-browser .pinned-strip {
+    flex-direction: row;
+    overflow-x: auto;
   }
 
   .side-panel {

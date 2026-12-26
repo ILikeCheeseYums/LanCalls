@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ensureSelfSignedCert } from '../lib/certs.js';
 import { normalizeRoomId } from '../lib/signaling.js';
-import { createLanCallsServer, parseArgs } from '../server.js';
+import { createLanCallsServer, getNekoUrl, parseArgs } from '../server.js';
 
 function waitForMessage(ws, predicate) {
   return new Promise((resolve, reject) => {
@@ -107,7 +107,53 @@ describe('LanCalls server & signaling', () => {
     const info = await infoRes.json();
     assert.equal(info.protocol, 'http');
     assert.equal(info.port, port);
+    assert.equal(typeof info.nekoUrl, 'string');
+    assert.match(info.nekoUrl, /^http:\/\/[^/]+:8080$/);
     assert.ok(Array.isArray(info.rooms));
+  });
+
+  it('resolves nekoUrl with defaults, NEKO_PORT, and NEKO_URL overrides', async () => {
+    const prevNekoUrl = process.env.NEKO_URL;
+    const prevNekoPort = process.env.NEKO_PORT;
+    const restoreEnv = (key, value) => {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    };
+
+    try {
+      delete process.env.NEKO_URL;
+      delete process.env.NEKO_PORT;
+
+      assert.equal(
+        getNekoUrl([{ interfaceName: 'en0', address: '192.168.1.42' }]),
+        'http://192.168.1.42:8080'
+      );
+      assert.equal(getNekoUrl([]), 'http://localhost:8080');
+
+      process.env.NEKO_PORT = '9090';
+      assert.equal(
+        getNekoUrl([{ interfaceName: 'en0', address: '192.168.1.42' }]),
+        'http://192.168.1.42:9090'
+      );
+      const portRes = await fetch(`${baseUrl}/api/info`);
+      const portInfo = await portRes.json();
+      assert.match(portInfo.nekoUrl, /^http:\/\/[^/]+:9090$/);
+
+      process.env.NEKO_URL = '  https://browser.lan:9443///  ';
+      assert.equal(
+        getNekoUrl([{ interfaceName: 'en0', address: '192.168.1.42' }]),
+        'https://browser.lan:9443'
+      );
+      const urlRes = await fetch(`${baseUrl}/api/info`);
+      const urlInfo = await urlRes.json();
+      assert.equal(urlInfo.nekoUrl, 'https://browser.lan:9443');
+    } finally {
+      restoreEnv('NEKO_URL', prevNekoUrl);
+      restoreEnv('NEKO_PORT', prevNekoPort);
+    }
   });
 
   it('blocks path traversal attempts', async () => {

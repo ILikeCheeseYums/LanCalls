@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+COMPOSE_FILE="${REPO_ROOT}/docker-compose.neko.yml"
+
+detect_lan_ip() {
+  node -e '
+    const os = require("node:os");
+    const nets = os.networkInterfaces();
+    const candidates = [];
+    for (const addrs of Object.values(nets)) {
+      for (const addr of addrs || []) {
+        const isV4 = addr.family === "IPv4" || addr.family === 4;
+        if (!isV4 || addr.internal) continue;
+        candidates.push(addr.address);
+      }
+    }
+    const isPrivate = (ip) =>
+      /^10\./.test(ip) ||
+      /^192\.168\./.test(ip) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip);
+    const chosen = candidates.find(isPrivate) || candidates[0] || "";
+    if (chosen) process.stdout.write(chosen);
+  '
+}
+
+if [[ -z "${NEKO_HOST_IP:-}" ]]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "Error: NEKO_HOST_IP is not set and Node.js is unavailable to auto-detect a LAN IPv4 address." >&2
+    echo "Set NEKO_HOST_IP=<your-lan-ip> and re-run this script." >&2
+    exit 1
+  fi
+  NEKO_HOST_IP="$(detect_lan_ip)"
+fi
+
+if [[ -z "${NEKO_HOST_IP}" ]]; then
+  echo "Error: Could not detect a non-internal LAN IPv4 address." >&2
+  echo "Connect to a local network or set NEKO_HOST_IP=<your-lan-ip> manually." >&2
+  exit 1
+fi
+
+export NEKO_HOST_IP
+export NEKO_PORT="${NEKO_PORT:-8080}"
+
+USER_PASSWORD="${NEKO_PASSWORD:-lancalls}"
+ADMIN_PASSWORD="${NEKO_PASSWORD_ADMIN:-admin}"
+
+docker compose -f "${COMPOSE_FILE}" up -d
+
+echo ""
+echo "Neko shared virtual browser is starting:"
+echo "  URL:            http://${NEKO_HOST_IP}:${NEKO_PORT}"
+echo "  User password:  ${USER_PASSWORD}"
+echo "  Admin password: ${ADMIN_PASSWORD}"
+echo "  Host IP (ICE):  ${NEKO_HOST_IP}"
+echo ""
+echo "To stop:"
+echo "  docker compose -f docker-compose.neko.yml down"

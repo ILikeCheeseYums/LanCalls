@@ -58,6 +58,20 @@ export function parseArgs(argv) {
 }
 
 /**
+ * Resolve the shared Neko virtual browser URL for LAN clients.
+ * @param {Array<{ interfaceName?: string, address: string, url?: string }>} [lanUrls=[]]
+ * @returns {string}
+ */
+export function getNekoUrl(lanUrls = []) {
+  const configuredUrl = process.env.NEKO_URL?.trim();
+  if (configuredUrl) {
+    return configuredUrl.replace(/\/+$/, '');
+  }
+  const nekoPort = process.env.NEKO_PORT?.trim() || '8080';
+  return `http://${lanUrls[0]?.address || 'localhost'}:${nekoPort}`;
+}
+
+/**
  * Create the LanCalls HTTP/HTTPS + WebSocket signaling server.
  * @param {object} [options]
  * @param {boolean} [options.httpOnly=false]
@@ -91,6 +105,7 @@ export function createLanCallsServer(options = {}) {
         port: activePort,
         localUrl: urls.localUrl,
         lanUrls: urls.lanUrls,
+        nekoUrl: getNekoUrl(urls.lanUrls),
         rooms: signalingHub.getPublicRooms(),
       });
       res.writeHead(200, {

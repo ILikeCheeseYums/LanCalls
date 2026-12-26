@@ -23,6 +23,38 @@ The server prints your local and LAN URLs (for example, `https://192.168.1.42`).
 - Custom port: `node server.js --port 9443` (or `PORT=9443 npm start`)
 - HTTP mode (for `localhost` testing or behind your own HTTPS reverse proxy): `npm run start:http`
 
+## Shared Virtual Browser (Neko)
+
+LanCalls integrates with [Neko](https://neko.m1k1o.net/) (a Dockerized Chromium browser) so everyone in a call can watch movies, YouTube, or listen to music together with synced video and stereo audio. Only the host server needs internet access; participants stream the browser over the LAN.
+
+### Quick Start
+
+```bash
+./scripts/start-neko.sh
+```
+
+The script auto-detects the host's primary LAN IPv4 address for WebRTC ICE, starts `docker-compose.neko.yml`, and prints the Neko URL, default passwords, and stop command (`docker compose -f docker-compose.neko.yml down`).
+
+### Environment Variables
+
+- `NEKO_PORT` (default `8080`): Host TCP port exposed for Neko and used in `/api/info` when `NEKO_URL` is unset.
+- `NEKO_URL`: Full URL override returned by LanCalls `/api/info` (for example, when Neko is behind an HTTPS reverse proxy).
+- `NEKO_PASSWORD` (default `lancalls`): Viewer/user password for Neko.
+- `NEKO_PASSWORD_ADMIN` (default `admin`): Admin password for Neko.
+- `NEKO_SCREEN` (default `1280x720@30`): Virtual display resolution and frame rate.
+- `NEKO_HOST_IP`: Explicit host LAN IPv4 address for `NEKO_WEBRTC_NAT1TO1` (auto-detected by `scripts/start-neko.sh` if unset).
+
+### Firewall Ports
+
+Allow inbound LAN traffic on:
+- `8080/tcp` (or your custom `NEKO_PORT`) for the Neko web UI and signaling.
+- `52000-52100/udp` for Neko WebRTC media streams.
+
+### Notes
+
+- **Mixed content**: Modern browsers block embedding an `http://` iframe inside an `https://` LanCalls page. In that case, LanCalls opens Neko in a new tab unless you serve Neko over HTTPS and set `NEKO_URL=https://...` on the LanCalls server.
+- **DRM limitations**: Paid DRM streaming services (e.g., Netflix, Disney+, Prime Video) may block playback or show a black screen inside virtualized Chromium.
+
 ## Running Tests
 
 ```bash

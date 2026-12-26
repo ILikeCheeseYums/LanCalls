@@ -1,0 +1,14 @@
+services:
+  neko:
+    image: ghcr.io/m1k1o/neko/chromium:latest
+    restart: unless-stopped
+    shm_size: "2gb"
+    ports:
+      - "${NEKO_PORT:-8080}:8080"
+      - "52000-52100:52000-52100/udp"
+    environment:
+      - NEKO_SCREEN=${NEKO_SCREEN:-1280x720@30}
+      - NEKO_PASSWORD=${NEKO_PASSWORD:-lancalls}
+      - NEKO_PASSWORD_ADMIN=${NEKO_PASSWORD_ADMIN:-admin}
+      - NEKO_WEBRTC_EPR=52000-52100
+      - NEKO_WEBRTC_NAT1TO1=${NEKO_HOST_IP}

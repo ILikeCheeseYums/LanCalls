@@ -168,6 +168,32 @@
       <!-- IN-CALL VIEW -->
       <section class="call-view" id="call-view" aria-label="Active video call" hidden>
         <div class="call-workspace" id="call-workspace">
+          <section class="neko-panel surface" id="neko-panel" aria-labelledby="neko-panel-title" hidden>
+            <div class="neko-header">
+              <div class="neko-title-group">
+                <h2 id="neko-panel-title">Shared Virtual Browser</h2>
+                <span class="neko-subtitle">Synced video &amp; stereo audio</span>
+              </div>
+              <div class="neko-header-actions">
+                <a class="btn btn-secondary btn-compact" id="neko-open-link" href="#" target="_blank" rel="noopener noreferrer">Open in New Tab</a>
+                <button type="button" class="btn btn-icon" id="close-neko-btn" aria-label="Close virtual browser">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="neko-body">
+              <iframe id="neko-iframe" title="Shared Virtual Browser" allow="autoplay; fullscreen; clipboard-read; clipboard-write" hidden></iframe>
+              <div class="neko-fallback" id="neko-fallback" hidden>
+                <p id="neko-fallback-text">Your browser blocks embedding an HTTP virtual browser inside an HTTPS page. Open it in a new tab to watch movies and listen to music together with full stereo audio.</p>
+                <a class="btn btn-primary" id="neko-fallback-link" href="#" target="_blank" rel="noopener noreferrer">Open Virtual Browser</a>
+                <p class="hint">Tip: set <code>NEKO_URL=https://...</code> on the server to embed it directly here.</p>
+              </div>
+            </div>
+          </section>
+
           <div class="video-stage" id="video-stage" data-count="1">
             <!-- Video tiles injected here dynamically -->
           </div>
@@ -256,6 +282,15 @@
               <line x1="15" y1="9" x2="15.01" y2="9"/>
             </svg>
             <span>React</span>
+          </button>
+
+          <button type="button" class="control-btn" id="call-browser-btn" aria-expanded="false" aria-controls="neko-panel">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="2" y1="12" x2="22" y2="12"/>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+            </svg>
+            <span>Browser</span>
           </button>
 
           <button type="button" class="control-btn" id="call-chat-btn" aria-expanded="false" aria-controls="side-panel">

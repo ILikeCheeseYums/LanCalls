@@ -33,6 +33,8 @@ class LanCallsApp {
     this.callStartTime = null;
     this.callTimerInterval = null;
     this.reconnectDelay = 1000;
+    this.nekoUrl = null;
+    this.browserOpen = false;
 
     /** @type {Map<string, { peerId: string, displayName: string, mediaState: object }>} */
     this.remotePeers = new Map();
@@ -71,9 +73,18 @@ class LanCallsApp {
     this.callCamBtn = document.getElementById('call-cam-btn');
     this.callScreenBtn = document.getElementById('call-screen-btn');
     this.callHandBtn = document.getElementById('call-hand-btn');
+    this.callBrowserBtn = document.getElementById('call-browser-btn');
     this.callChatBtn = document.getElementById('call-chat-btn');
     this.chatUnreadDot = document.getElementById('chat-unread-dot');
     this.callLeaveBtn = document.getElementById('call-leave-btn');
+
+    this.callWorkspace = document.getElementById('call-workspace');
+    this.nekoPanel = document.getElementById('neko-panel');
+    this.closeNekoBtn = document.getElementById('close-neko-btn');
+    this.nekoOpenLink = document.getElementById('neko-open-link');
+    this.nekoIframe = document.getElementById('neko-iframe');
+    this.nekoFallback = document.getElementById('neko-fallback');
+    this.nekoFallbackLink = document.getElementById('neko-fallback-link');
 
     this.sidePanel = document.getElementById('side-panel');
     this.closeSidePanelBtn = document.getElementById('close-side-panel-btn');
@@ -119,6 +130,7 @@ class LanCallsApp {
 
     this.#syncLobbyPreview();
     await this.#populateDeviceSelectors();
+    this.#fetchNekoUrl();
     this.#connectWebSocket();
   }
 
@@ -165,6 +177,9 @@ class LanCallsApp {
     this.callScreenBtn.addEventListener('click', () => this.#toggleScreenShare());
     this.callHandBtn.addEventListener('click', () => this.#toggleHand());
     this.callLeaveBtn.addEventListener('click', () => this.#leaveCall());
+
+    this.callBrowserBtn.addEventListener('click', () => this.#toggleBrowserPanel());
+    this.closeNekoBtn.addEventListener('click', () => this.#toggleBrowserPanel(false));
 
     this.callChatBtn.addEventListener('click', () => this.#toggleSidePanel());
     this.closeSidePanelBtn.addEventListener('click', () => this.#toggleSidePanel(false));
@@ -543,6 +558,8 @@ class LanCallsApp {
     url.searchParams.delete('room');
     window.history.replaceState({}, '', url);
 
+    this.#closeBrowserPanel();
+
     this.callView.hidden = true;
     this.headerRoomPill.hidden = true;
     this.sidePanel.hidden = true;
@@ -621,6 +638,81 @@ class LanCallsApp {
     this.#refreshParticipantsList();
     this.#sendMediaState();
     this.ui.announce(this.handRaised ? 'Hand raised' : 'Hand lowered');
+  }
+
+  async #fetchNekoUrl() {
+    try {
+      const res = await fetch('/api/info');
+      if (!res.ok) return null;
+      const info = await res.json();
+      const url = typeof info.nekoUrl === 'string' && info.nekoUrl.trim() ? info.nekoUrl.trim() : null;
+      if (url) {
+        this.nekoUrl = url;
+      }
+      return this.nekoUrl;
+    } catch {
+      return null;
+    }
+  }
+
+  async #toggleBrowserPanel(forceState) {
+    const willOpen = forceState !== undefined ? forceState : !this.browserOpen;
+    if (!willOpen) {
+      this.#closeBrowserPanel({ restoreFocus: true, announce: true });
+      return;
+    }
+
+    if (!this.nekoUrl) {
+      await this.#fetchNekoUrl();
+    }
+    if (!this.nekoUrl) {
+      this.ui.announce('Could not load the shared virtual browser URL from the server.', true);
+      return;
+    }
+
+    this.nekoOpenLink.href = this.nekoUrl;
+    this.nekoFallbackLink.href = this.nekoUrl;
+
+    const isMixedContent =
+      window.location.protocol === 'https:' && this.nekoUrl.startsWith('http://');
+
+    if (isMixedContent) {
+      this.nekoIframe.hidden = true;
+      this.nekoIframe.removeAttribute('src');
+      this.nekoFallback.hidden = false;
+    } else {
+      this.nekoFallback.hidden = true;
+      this.nekoIframe.hidden = false;
+      if (!this.nekoIframe.getAttribute('src')) {
+        this.nekoIframe.src = this.nekoUrl;
+      }
+    }
+
+    this.browserOpen = true;
+    this.callWorkspace.classList.add('has-browser');
+    this.nekoPanel.hidden = false;
+    this.callBrowserBtn.setAttribute('aria-expanded', 'true');
+    this.ui.announce('Shared virtual browser opened');
+  }
+
+  #closeBrowserPanel({ restoreFocus = false, announce = false } = {}) {
+    const wasOpen = this.browserOpen;
+    const focusInside = this.nekoPanel.contains(document.activeElement);
+
+    this.browserOpen = false;
+    this.nekoPanel.hidden = true;
+    this.callWorkspace.classList.remove('has-browser');
+    this.callBrowserBtn.setAttribute('aria-expanded', 'false');
+    this.nekoFallback.hidden = true;
+    this.nekoIframe.hidden = true;
+    this.nekoIframe.removeAttribute('src');
+
+    if (restoreFocus && focusInside) {
+      this.callBrowserBtn.focus();
+    }
+    if (announce && wasOpen) {
+      this.ui.announce('Shared virtual browser closed');
+    }
   }
 
   #toggleSidePanel(forceState) {
