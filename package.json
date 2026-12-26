@@ -6,6 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "start:wan": "node server.js --wan",
     "start:http": "node server.js --http",
     "test": "node --test test/*.test.js"
   },

@@ -35,7 +35,7 @@
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
           </svg>
-          <span>LAN Invite</span>
+          <span>Invite</span>
         </button>
 
         <button type="button" class="btn btn-secondary btn-compact" id="open-settings-btn" aria-label="Audio and video device settings">
@@ -286,10 +286,10 @@
     </main>
   </div>
 
-  <!-- INVITE / LAN URLS DIALOG -->
+  <!-- INVITE / LAN & PORT-FORWARD URLS DIALOG -->
   <dialog id="invite-dialog" class="modal-dialog" closedby="any" aria-labelledby="invite-dialog-title">
     <div class="dialog-header">
-      <h1 id="invite-dialog-title">Invite Others on Your LAN</h1>
+      <h1 id="invite-dialog-title">Invite Others to This Call</h1>
       <form method="dialog">
         <button type="submit" class="btn btn-icon" aria-label="Close invite dialog">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -300,9 +300,36 @@
       </form>
     </div>
     <div class="dialog-body">
-      <p>Share any of these addresses with people on the same Wi-Fi or Ethernet network:</p>
-      <ul class="lan-url-list" id="lan-url-list"></ul>
-      <p class="hint">First-time visitors on another device will see a browser warning for the local self-signed HTTPS certificate. Proceed past the prompt once to grant camera and microphone access.</p>
+      <div class="invite-section" id="public-url-section">
+        <h2 class="invite-subheading">Outside LAN (Port-Forwarded Link)</h2>
+        <div id="configured-public-url-wrap" hidden>
+          <ul class="lan-url-list" id="public-url-list"></ul>
+        </div>
+        <div class="field" id="custom-public-url-wrap">
+          <label for="custom-public-url">Port-forwarded URL (public IP or DDNS)</label>
+          <div class="input-with-action">
+            <input
+              type="url"
+              id="custom-public-url"
+              placeholder="https://203.0.113.10:8443"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            >
+            <button type="button" class="btn btn-secondary btn-compact" id="copy-public-url-btn">Copy</button>
+          </div>
+          <span class="hint">Forward your server's TCP port on your router, then share this link. Start the server with <code>--wan</code> (or <code>--public-url</code>) so STUN/TURN is enabled.</span>
+        </div>
+      </div>
+
+      <div class="invite-section">
+        <h2 class="invite-subheading">Same LAN Network</h2>
+        <p class="hint">Share any of these addresses with people on the same Wi-Fi or Ethernet network:</p>
+        <ul class="lan-url-list" id="lan-url-list"></ul>
+      </div>
+
+      <p class="hint">First-time visitors using a self-signed HTTPS certificate will see a browser warning. Proceed past the prompt once to grant camera and microphone access.</p>
     </div>
     <div class="dialog-footer">
       <form method="dialog">
@@ -340,6 +367,10 @@
           <option value="fhd">1080p Full HD (High bandwidth LAN)</option>
           <option value="sd">480p SD (Low bandwidth / many peers)</option>
         </select>
+      </div>
+      <div class="checkbox-field">
+        <input type="checkbox" id="wan-mode-checkbox">
+        <label for="wan-mode-checkbox">Allow outside-LAN connections (enable STUN/TURN ICE)</label>
       </div>
     </div>
     <div class="dialog-footer">

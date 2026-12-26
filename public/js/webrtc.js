@@ -1,11 +1,12 @@
 /**
- * Pure-LAN WebRTC peer mesh manager implementing Perfect Negotiation.
- * Uses host ICE candidates (iceServers: []) so calls work offline on a local network.
+ * WebRTC peer mesh manager implementing Perfect Negotiation.
+ * Supports pure-LAN host candidates (`iceServers: []`) and WAN STUN/TURN servers.
  */
 export class PeerMeshManager {
   /**
    * @param {object} options
    * @param {string} options.localPeerId
+   * @param {() => Array<RTCIceServer>} [options.getIceServers]
    * @param {() => { audioTrack: MediaStreamTrack|null, videoTrack: MediaStreamTrack|null, stream: MediaStream|null }} options.getLocalMedia
    * @param {(targetPeerId: string, data: object) => void} options.sendSignal
    * @param {(peerId: string, stream: MediaStream) => void} options.onRemoteStream
@@ -14,6 +15,7 @@ export class PeerMeshManager {
    */
   constructor({
     localPeerId,
+    getIceServers = () => [],
     getLocalMedia,
     sendSignal,
     onRemoteStream,
@@ -21,6 +23,7 @@ export class PeerMeshManager {
     onPeerStats,
   }) {
     this.localPeerId = localPeerId;
+    this.getIceServers = getIceServers;
     this.getLocalMedia = getLocalMedia;
     this.sendSignal = sendSignal;
     this.onRemoteStream = onRemoteStream;
@@ -42,7 +45,7 @@ export class PeerMeshManager {
     if (this.peers.has(remotePeerId) || remotePeerId === this.localPeerId) return;
 
     const pc = new RTCPeerConnection({
-      iceServers: [], // Pure LAN host candidates — zero external STUN dependency
+      iceServers: this.getIceServers(),
     });
 
     const remoteStream = new MediaStream();
@@ -242,7 +245,15 @@ export class PeerMeshManager {
             typeof activePair.currentRoundTripTime === 'number'
               ? `${Math.round(activePair.currentRoundTripTime * 1000)}ms`
               : '';
-          const route = localCand?.candidateType === 'host' ? 'LAN Direct' : localCand?.candidateType || 'P2P';
+          const candType = localCand?.candidateType;
+          const route =
+            candType === 'host'
+              ? 'LAN Direct'
+              : candType === 'relay'
+                ? 'TURN Relay'
+                : candType === 'srflx' || candType === 'prflx'
+                  ? 'NAT Direct'
+                  : candType || 'P2P';
           this.onPeerStats(peerId, rttMs ? `${route} · ${rttMs}` : route);
         }
       } catch {

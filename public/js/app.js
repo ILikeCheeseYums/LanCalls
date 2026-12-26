@@ -20,6 +20,22 @@ function formatDuration(seconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+const DEFAULT_STUN_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+];
+
+function isPrivateOrLocalHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local')) {
+    return true;
+  }
+  return (
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+  );
+}
+
 class LanCallsApp {
   constructor() {
     this.media = new MediaController();
@@ -33,6 +49,8 @@ class LanCallsApp {
     this.callStartTime = null;
     this.callTimerInterval = null;
     this.reconnectDelay = 1000;
+    this.serverInfo = null;
+    this.wanEnabled = !isPrivateOrLocalHost(window.location.hostname);
 
     /** @type {Map<string, { peerId: string, displayName: string, mediaState: object }>} */
     this.remotePeers = new Map();
@@ -83,12 +101,18 @@ class LanCallsApp {
     this.inviteDialog = document.getElementById('invite-dialog');
     this.openInviteBtn = document.getElementById('open-invite-btn');
     this.lanUrlList = document.getElementById('lan-url-list');
+    this.configuredPublicUrlWrap = document.getElementById('configured-public-url-wrap');
+    this.publicUrlList = document.getElementById('public-url-list');
+    this.customPublicUrlWrap = document.getElementById('custom-public-url-wrap');
+    this.customPublicUrlInput = document.getElementById('custom-public-url');
+    this.copyPublicUrlBtn = document.getElementById('copy-public-url-btn');
 
     this.settingsDialog = document.getElementById('settings-dialog');
     this.openSettingsBtn = document.getElementById('open-settings-btn');
     this.cameraSelect = document.getElementById('camera-select');
     this.micSelect = document.getElementById('mic-select');
     this.qualitySelect = document.getElementById('quality-select');
+    this.wanModeCheckbox = document.getElementById('wan-mode-checkbox');
   }
 
   async init() {
@@ -110,6 +134,19 @@ class LanCallsApp {
     const params = new URLSearchParams(window.location.search);
     const urlRoom = params.get('room');
     this.roomIdInput.value = urlRoom ? urlRoom : randomRoomCode();
+
+    const savedPublicUrl = localStorage.getItem('lancalls_public_url');
+    if (savedPublicUrl) {
+      this.customPublicUrlInput.value = savedPublicUrl;
+    }
+
+    const savedWanPref = localStorage.getItem('lancalls_wan_mode');
+    if (savedWanPref === '1') {
+      this.wanEnabled = true;
+    }
+
+    await this.#fetchServerInfo();
+    this.wanModeCheckbox.checked = this.wanEnabled;
 
     const mediaResult = await this.media.initLocalMedia();
     if (mediaResult.status !== 'ok') {
@@ -231,6 +268,47 @@ class LanCallsApp {
 
     this.inviteDialog.addEventListener('close', () => {
       this.inviteDialog.returnValue = '';
+    });
+
+    this.customPublicUrlInput.addEventListener('input', () => {
+      localStorage.setItem('lancalls_public_url', this.customPublicUrlInput.value.trim());
+    });
+
+    this.copyPublicUrlBtn.addEventListener('click', async () => {
+      const raw = this.customPublicUrlInput.value.trim().replace(/\/+$/, '');
+      if (!raw) {
+        this.customPublicUrlInput.focus();
+        return;
+      }
+      let shareUrl = raw;
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          this.customPublicUrlInput.focus();
+          return;
+        }
+        if (this.currentRoomId) {
+          parsed.searchParams.set('room', this.currentRoomId);
+        }
+        shareUrl = parsed.toString();
+      } catch {
+        this.customPublicUrlInput.focus();
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        this.copyPublicUrlBtn.textContent = 'Copied!';
+        setTimeout(() => {
+          this.copyPublicUrlBtn.textContent = 'Copy';
+        }, 1500);
+      } catch {
+        this.copyPublicUrlBtn.textContent = 'Copy failed';
+      }
+    });
+
+    this.wanModeCheckbox.addEventListener('change', () => {
+      this.wanEnabled = this.wanModeCheckbox.checked;
+      localStorage.setItem('lancalls_wan_mode', this.wanEnabled ? '1' : '0');
     });
 
     document.addEventListener('keydown', (e) => {
@@ -457,6 +535,7 @@ class LanCallsApp {
 
     this.peerMesh = new PeerMeshManager({
       localPeerId: this.localPeerId,
+      getIceServers: () => this.#getActiveIceServers(),
       getLocalMedia: () => ({
         audioTrack: this.media.getAudioTrack(),
         videoTrack: this.media.getVideoTrack(),
@@ -746,51 +825,88 @@ class LanCallsApp {
     }
   }
 
-  async #refreshInviteDialog() {
-    this.lanUrlList.replaceChildren();
+  async #fetchServerInfo() {
     try {
       const res = await fetch('/api/info');
+      if (!res.ok) return null;
       const info = await res.json();
+      this.serverInfo = info;
+      if (info.wanEnabled) {
+        this.wanEnabled = true;
+      }
+      return info;
+    } catch {
+      return null;
+    }
+  }
+
+  #getActiveIceServers() {
+    if (!this.wanEnabled) {
+      return [];
+    }
+    if (Array.isArray(this.serverInfo?.iceServers) && this.serverInfo.iceServers.length > 0) {
+      return this.serverInfo.iceServers;
+    }
+    return DEFAULT_STUN_SERVERS;
+  }
+
+  async #refreshInviteDialog() {
+    this.lanUrlList.replaceChildren();
+    this.publicUrlList.replaceChildren();
+    try {
+      const info = await this.#fetchServerInfo();
+      if (!info) throw new Error('Unavailable');
       const suffix = this.currentRoomId ? `/?room=${encodeURIComponent(this.currentRoomId)}` : '';
+
+      if (info.publicUrl) {
+        this.configuredPublicUrlWrap.hidden = false;
+        this.customPublicUrlWrap.hidden = true;
+        this.publicUrlList.appendChild(this.#buildCopyUrlItem(`${info.publicUrl}${suffix}`));
+      } else {
+        this.configuredPublicUrlWrap.hidden = true;
+        this.customPublicUrlWrap.hidden = false;
+      }
+
       const entries =
         info.lanUrls && info.lanUrls.length > 0
-          ? info.lanUrls.map((item) => ({
-              label: `${item.interfaceName}: ${item.url}${suffix}`,
-              url: `${item.url}${suffix}`,
-            }))
-          : [{ label: `${info.localUrl}${suffix}`, url: `${info.localUrl}${suffix}` }];
+          ? info.lanUrls.map((item) => ({ url: `${item.url}${suffix}` }))
+          : [{ url: `${info.localUrl}${suffix}` }];
 
       for (const entry of entries) {
-        const li = document.createElement('li');
-        li.className = 'lan-url-item';
-
-        const code = document.createElement('code');
-        code.textContent = entry.url;
-
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'btn btn-secondary btn-compact';
-        copyBtn.textContent = 'Copy';
-        copyBtn.addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(entry.url);
-            copyBtn.textContent = 'Copied!';
-            setTimeout(() => {
-              copyBtn.textContent = 'Copy';
-            }, 1500);
-          } catch {
-            copyBtn.textContent = 'Copy failed';
-          }
-        });
-
-        li.append(code, copyBtn);
-        this.lanUrlList.appendChild(li);
+        this.lanUrlList.appendChild(this.#buildCopyUrlItem(entry.url));
       }
     } catch {
       const li = document.createElement('li');
       li.textContent = window.location.href;
       this.lanUrlList.appendChild(li);
     }
+  }
+
+  #buildCopyUrlItem(url) {
+    const li = document.createElement('li');
+    li.className = 'lan-url-item';
+
+    const code = document.createElement('code');
+    code.textContent = url;
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-secondary btn-compact';
+    copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => {
+          copyBtn.textContent = 'Copy';
+        }, 1500);
+      } catch {
+        copyBtn.textContent = 'Copy failed';
+      }
+    });
+
+    li.append(code, copyBtn);
+    return li;
   }
 }
 

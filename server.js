@@ -4,7 +4,12 @@ import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureSelfSignedCert } from './lib/certs.js';
-import { getServerUrls } from './lib/network.js';
+import {
+  buildIceServers,
+  extractSanEntries,
+  getServerUrls,
+  normalizePublicUrl,
+} from './lib/network.js';
 import { SignalingHub } from './lib/signaling.js';
 import { attachWebSocketServer } from './lib/websocket.js';
 
@@ -24,7 +29,7 @@ const MIME_TYPES = {
 };
 
 /**
- * Parse CLI arguments (`--port`, `--http`, `--host`).
+ * Parse CLI arguments (`--port`, `--http`, `--host`, `--wan`, `--public-url`, `--cert`, `--key`).
  * @param {string[]} argv
  */
 export function parseArgs(argv) {
@@ -32,26 +37,57 @@ export function parseArgs(argv) {
     port: null,
     httpOnly: false,
     host: '0.0.0.0',
+    wan: false,
+    publicUrl: null,
+    certPath: null,
+    keyPath: null,
   };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--http') {
       args.httpOnly = true;
+    } else if (arg === '--wan') {
+      args.wan = true;
     } else if (arg === '--port' && argv[i + 1]) {
       args.port = Number.parseInt(argv[++i], 10);
     } else if (arg.startsWith('--port=')) {
-      args.port = Number.parseInt(arg.split('=')[1], 10);
+      args.port = Number.parseInt(arg.slice('--port='.length), 10);
     } else if (arg === '--host' && argv[i + 1]) {
       args.host = argv[++i];
     } else if (arg.startsWith('--host=')) {
-      args.host = arg.split('=')[1];
+      args.host = arg.slice('--host='.length);
+    } else if (arg === '--public-url' && argv[i + 1]) {
+      args.publicUrl = normalizePublicUrl(argv[++i]);
+    } else if (arg.startsWith('--public-url=')) {
+      args.publicUrl = normalizePublicUrl(arg.slice('--public-url='.length));
+    } else if (arg === '--cert' && argv[i + 1]) {
+      args.certPath = argv[++i];
+    } else if (arg.startsWith('--cert=')) {
+      args.certPath = arg.slice('--cert='.length);
+    } else if (arg === '--key' && argv[i + 1]) {
+      args.keyPath = argv[++i];
+    } else if (arg.startsWith('--key=')) {
+      args.keyPath = arg.slice('--key='.length);
     }
   }
 
   if (!Number.isFinite(args.port) || args.port === null) {
     const envPort = process.env.PORT ? Number.parseInt(process.env.PORT, 10) : NaN;
     args.port = Number.isFinite(envPort) ? envPort : args.httpOnly ? 3000 : 443;
+  }
+
+  if (!args.publicUrl && process.env.PUBLIC_URL) {
+    args.publicUrl = normalizePublicUrl(process.env.PUBLIC_URL);
+  }
+  if (!args.certPath && process.env.TLS_CERT) {
+    args.certPath = process.env.TLS_CERT.trim();
+  }
+  if (!args.keyPath && process.env.TLS_KEY) {
+    args.keyPath = process.env.TLS_KEY.trim();
+  }
+  if (!args.wan && /^(1|true|yes)$/i.test(process.env.WAN_MODE || '')) {
+    args.wan = true;
   }
 
   return args;
@@ -61,6 +97,10 @@ export function parseArgs(argv) {
  * Create the LanCalls HTTP/HTTPS + WebSocket signaling server.
  * @param {object} [options]
  * @param {boolean} [options.httpOnly=false]
+ * @param {boolean} [options.wan=false]
+ * @param {string|null} [options.publicUrl=null]
+ * @param {string|null} [options.certPath=null]
+ * @param {string|null} [options.keyPath=null]
  * @param {string} [options.certDir]
  * @param {string} [options.publicDir]
  */
@@ -69,6 +109,19 @@ export function createLanCallsServer(options = {}) {
   const certDir = options.certDir || CERT_DIR;
   const publicDir = options.publicDir || PUBLIC_DIR;
   const protocol = httpOnly ? 'http' : 'https';
+  const publicUrl = normalizePublicUrl(options.publicUrl);
+  const stunUrls = options.stunUrls ?? process.env.STUN_URLS ?? '';
+  const turnUrl = options.turnUrl ?? process.env.TURN_URL ?? '';
+  const turnUser = options.turnUser ?? process.env.TURN_USER ?? '';
+  const turnCredential = options.turnCredential ?? process.env.TURN_CREDENTIAL ?? '';
+  const wanEnabled = Boolean(options.wan || publicUrl || stunUrls.trim() || turnUrl.trim());
+  const iceServers = buildIceServers({
+    wanEnabled,
+    stunUrls,
+    turnUrl,
+    turnUser,
+    turnCredential,
+  });
   const signalingHub = new SignalingHub();
 
   const requestHandler = (req, res) => {
@@ -91,6 +144,9 @@ export function createLanCallsServer(options = {}) {
         port: activePort,
         localUrl: urls.localUrl,
         lanUrls: urls.lanUrls,
+        publicUrl,
+        wanEnabled,
+        iceServers,
         rooms: signalingHub.getPublicRooms(),
       });
       res.writeHead(200, {
@@ -148,8 +204,20 @@ export function createLanCallsServer(options = {}) {
   let server;
   if (httpOnly) {
     server = http.createServer(requestHandler);
+  } else if (options.certPath && options.keyPath) {
+    server = https.createServer(
+      {
+        key: fs.readFileSync(options.keyPath),
+        cert: fs.readFileSync(options.certPath),
+      },
+      requestHandler
+    );
   } else {
-    const tls = ensureSelfSignedCert(certDir);
+    const extraSan = extractSanEntries(publicUrl);
+    const tls = ensureSelfSignedCert(certDir, {
+      extraDns: extraSan.dns,
+      extraIps: extraSan.ips,
+    });
     server = https.createServer({ key: tls.key, cert: tls.cert }, requestHandler);
   }
 
@@ -161,6 +229,8 @@ export function createLanCallsServer(options = {}) {
   return {
     server,
     protocol,
+    wanEnabled,
+    publicUrl,
     signalingHub,
     close() {
       wss.closeAll();
@@ -173,7 +243,13 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 
 if (isMain) {
   const args = parseArgs(process.argv.slice(2));
-  const app = createLanCallsServer({ httpOnly: args.httpOnly });
+  const app = createLanCallsServer({
+    httpOnly: args.httpOnly,
+    wan: args.wan,
+    publicUrl: args.publicUrl,
+    certPath: args.certPath,
+    keyPath: args.keyPath,
+  });
 
   app.server.on('error', (err) => {
     if (err.code === 'EACCES') {
@@ -192,20 +268,32 @@ if (isMain) {
       port: activePort,
     });
 
-    console.log('\n  LanCalls — LAN Video Call Server');
-    console.log('  ---------------------------------');
-    console.log(`  Local:   ${localUrl}`);
+    console.log('\n  LanCalls — LAN & Port-Forward Video Call Server');
+    console.log('  ------------------------------------------------');
+    console.log(`  Local:    ${localUrl}`);
     if (lanUrls.length > 0) {
       for (const entry of lanUrls) {
         console.log(`  LAN (${entry.interfaceName}): ${entry.url}`);
       }
     } else {
-      console.log('  LAN:     No active external IPv4 interface detected');
+      console.log('  LAN:      No active external IPv4 interface detected');
+    }
+    if (args.publicUrl) {
+      console.log(`  External: ${args.publicUrl}`);
+    }
+    if (app.wanEnabled) {
+      console.log('  WAN/ICE:  Enabled (STUN/TURN active for outside-LAN callers)');
+    } else {
+      console.log('  WAN/ICE:  LAN-only (pass --wan or --public-url <url> for outside-LAN callers)');
     }
 
     if (app.protocol === 'https') {
-      console.log('\n  Note: Using a self-signed TLS certificate so browsers allow camera/mic on LAN.');
-      console.log('  On other LAN devices, accept the browser security prompt once to join.\n');
+      if (args.certPath && args.keyPath) {
+        console.log('\n  Note: Using custom TLS certificate.\n');
+      } else {
+        console.log('\n  Note: Using a self-signed TLS certificate so browsers allow camera/mic.');
+        console.log('  Visitors will need to accept the browser security prompt once to join.\n');
+      }
     } else {
       console.log('\n  Note: Running in HTTP mode. Browsers only allow camera/mic on localhost over HTTP.\n');
     }

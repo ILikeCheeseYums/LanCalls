@@ -5,6 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { ensureSelfSignedCert } from '../lib/certs.js';
+import {
+  buildIceServers,
+  DEFAULT_STUN_URLS,
+  extractSanEntries,
+  normalizePublicUrl,
+} from '../lib/network.js';
 import { normalizeRoomId } from '../lib/signaling.js';
 import { createLanCallsServer, parseArgs } from '../server.js';
 
@@ -61,17 +67,81 @@ describe('LanCalls server & signaling', () => {
       port: 4000,
       httpOnly: true,
       host: '0.0.0.0',
+      wan: false,
+      publicUrl: null,
+      certPath: null,
+      keyPath: null,
     });
     assert.deepEqual(parseArgs(['--port=9443', '--host=127.0.0.1']), {
       port: 9443,
       httpOnly: false,
       host: '127.0.0.1',
+      wan: false,
+      publicUrl: null,
+      certPath: null,
+      keyPath: null,
     });
+    assert.deepEqual(
+      parseArgs([
+        '--wan',
+        '--public-url=https://calls.example.com:8443/',
+        '--cert',
+        '/tmp/cert.pem',
+        '--key=/tmp/key.pem',
+      ]),
+      {
+        port: 443,
+        httpOnly: false,
+        host: '0.0.0.0',
+        wan: true,
+        publicUrl: 'https://calls.example.com:8443',
+        certPath: '/tmp/cert.pem',
+        keyPath: '/tmp/key.pem',
+      }
+    );
     assert.deepEqual(parseArgs([]), {
       port: 443,
       httpOnly: false,
       host: '0.0.0.0',
+      wan: false,
+      publicUrl: null,
+      certPath: null,
+      keyPath: null,
     });
+  });
+
+  it('normalizes public URLs, extracts SAN entries, and builds ICE server lists', () => {
+    assert.equal(normalizePublicUrl('  https://203.0.113.10:8443/// '), 'https://203.0.113.10:8443');
+    assert.equal(normalizePublicUrl('ftp://invalid.example.com'), null);
+    assert.equal(normalizePublicUrl('not a url'), null);
+
+    assert.deepEqual(extractSanEntries('https://calls.example.com:8443'), {
+      dns: ['calls.example.com'],
+      ips: [],
+    });
+    assert.deepEqual(extractSanEntries('https://203.0.113.10:8443'), {
+      dns: [],
+      ips: ['203.0.113.10'],
+    });
+
+    assert.deepEqual(buildIceServers({ wanEnabled: false }), []);
+    assert.deepEqual(buildIceServers({ wanEnabled: true }), [{ urls: DEFAULT_STUN_URLS }]);
+    assert.deepEqual(
+      buildIceServers({
+        wanEnabled: true,
+        stunUrls: 'none',
+        turnUrl: 'turn:relay.example.com:3478',
+        turnUser: 'alice',
+        turnCredential: 'secret',
+      }),
+      [
+        {
+          urls: 'turn:relay.example.com:3478',
+          username: 'alice',
+          credential: 'secret',
+        },
+      ]
+    );
   });
 
   it('normalizes room names into URL-safe slugs', () => {
@@ -79,14 +149,44 @@ describe('LanCalls server & signaling', () => {
     assert.equal(normalizeRoomId('alpha_beta-22'), 'alpha_beta-22');
   });
 
-  it('generates a self-signed TLS certificate for localhost and LAN IPs', () => {
+  it('generates a self-signed TLS certificate for localhost, LAN IPs, and extra SANs', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lancalls-cert-'));
     try {
-      const result = ensureSelfSignedCert(tmpDir);
+      const result = ensureSelfSignedCert(tmpDir, {
+        extraDns: ['calls.example.com'],
+        extraIps: ['203.0.113.10'],
+      });
       assert.ok(result.cert.toString('utf8').includes('BEGIN CERTIFICATE'));
       assert.ok(result.key.toString('utf8').includes('BEGIN PRIVATE KEY'));
+      const meta = JSON.parse(fs.readFileSync(path.join(tmpDir, 'cert-meta.json'), 'utf8'));
+      assert.ok(meta.dns.includes('calls.example.com'));
+      assert.ok(meta.ips.includes('203.0.113.10'));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('exposes WAN publicUrl and iceServers via /api/info when configured', async () => {
+    const wanApp = createLanCallsServer({
+      httpOnly: true,
+      wan: true,
+      publicUrl: 'https://calls.example.com:8443/',
+      turnUrl: 'turn:relay.example.com:3478',
+      turnUser: 'u',
+      turnCredential: 'p',
+    });
+    try {
+      await new Promise((resolve) => wanApp.server.listen(0, '127.0.0.1', resolve));
+      const { port } = wanApp.server.address();
+      const res = await fetch(`http://127.0.0.1:${port}/api/info`);
+      assert.equal(res.status, 200);
+      const info = await res.json();
+      assert.equal(info.wanEnabled, true);
+      assert.equal(info.publicUrl, 'https://calls.example.com:8443');
+      assert.equal(info.iceServers.length, 2);
+      assert.equal(info.iceServers[1].urls, 'turn:relay.example.com:3478');
+    } finally {
+      await wanApp.close();
     }
   });
 
