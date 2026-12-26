@@ -1,14 +1,21 @@
 services:
   neko:
     image: ghcr.io/m1k1o/neko/chromium:latest
+    container_name: lancalls-neko
     restart: unless-stopped
     shm_size: "2gb"
     ports:
       - "${NEKO_PORT:-8080}:8080"
-      - "52000-52100:52000-52100/udp"
+      - "52000:52000/udp"
+      - "52001:52001/tcp"
     environment:
-      - NEKO_SCREEN=${NEKO_SCREEN:-1280x720@30}
-      - NEKO_PASSWORD=${NEKO_PASSWORD:-lancalls}
-      - NEKO_PASSWORD_ADMIN=${NEKO_PASSWORD_ADMIN:-admin}
-      - NEKO_WEBRTC_EPR=52000-52100
+      - NEKO_DESKTOP_SCREEN=${NEKO_SCREEN:-1280x720@30}
+      - NEKO_MEMBER_PROVIDER=multiuser
+      - NEKO_MEMBER_MULTIUSER_USER_PASSWORD=${NEKO_PASSWORD:-lancalls}
+      - NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD=${NEKO_PASSWORD_ADMIN:-admin}
+      - NEKO_WEBRTC_ICELITE=true
+      - NEKO_WEBRTC_UDPMUX=52000
+      - NEKO_WEBRTC_TCPMUX=52001
       - NEKO_WEBRTC_NAT1TO1=${NEKO_HOST_IP}
+      - NEKO_WEBRTC_ICESERVERS_BACKEND=[]
+      - NEKO_WEBRTC_ICESERVERS_FRONTEND=[]

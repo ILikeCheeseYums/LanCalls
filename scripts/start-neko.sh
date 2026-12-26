@@ -75,12 +75,18 @@ else
     --restart unless-stopped \
     --shm-size=2g \
     -p "${NEKO_PORT}:8080" \
-    -p "52000-52100:52000-52100/udp" \
-    -e "NEKO_SCREEN=${NEKO_SCREEN}" \
-    -e "NEKO_PASSWORD=${USER_PASSWORD}" \
-    -e "NEKO_PASSWORD_ADMIN=${ADMIN_PASSWORD}" \
-    -e "NEKO_WEBRTC_EPR=52000-52100" \
+    -p "52000:52000/udp" \
+    -p "52001:52001/tcp" \
+    -e "NEKO_DESKTOP_SCREEN=${NEKO_SCREEN}" \
+    -e "NEKO_MEMBER_PROVIDER=multiuser" \
+    -e "NEKO_MEMBER_MULTIUSER_USER_PASSWORD=${USER_PASSWORD}" \
+    -e "NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD=${ADMIN_PASSWORD}" \
+    -e "NEKO_WEBRTC_ICELITE=true" \
+    -e "NEKO_WEBRTC_UDPMUX=52000" \
+    -e "NEKO_WEBRTC_TCPMUX=52001" \
     -e "NEKO_WEBRTC_NAT1TO1=${NEKO_HOST_IP}" \
+    -e "NEKO_WEBRTC_ICESERVERS_BACKEND=[]" \
+    -e "NEKO_WEBRTC_ICESERVERS_FRONTEND=[]" \
     ghcr.io/m1k1o/neko/chromium:latest
   STOP_CMD="docker rm -f ${CONTAINER_NAME}"
 fi

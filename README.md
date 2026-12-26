@@ -48,7 +48,7 @@ The script auto-detects the host's primary LAN IPv4 address for WebRTC ICE, star
 
 Allow inbound LAN traffic on:
 - `8080/tcp` (or your custom `NEKO_PORT`) for the Neko web UI and signaling.
-- `52000-52100/udp` for Neko WebRTC media streams.
+- `52000/udp` and `52001/tcp` for Neko WebRTC media (ICE-Lite UDP/TCP mux).
 
 ### Notes
 
