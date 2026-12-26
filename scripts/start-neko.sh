@@ -46,8 +46,34 @@ export NEKO_PORT="${NEKO_PORT:-8080}"
 
 USER_PASSWORD="${NEKO_PASSWORD:-lancalls}"
 ADMIN_PASSWORD="${NEKO_PASSWORD_ADMIN:-admin}"
+NEKO_SCREEN="${NEKO_SCREEN:-1280x720@30}"
+CONTAINER_NAME="lancalls-neko"
 
-docker compose -f "${COMPOSE_FILE}" up -d
+if docker compose version >/dev/null 2>&1; then
+  docker compose -f "${COMPOSE_FILE}" up -d
+  STOP_CMD="docker compose -f docker-compose.neko.yml down"
+elif command -v docker-compose >/dev/null 2>&1; then
+  docker-compose -f "${COMPOSE_FILE}" up -d
+  STOP_CMD="docker-compose -f docker-compose.neko.yml down"
+elif command -v docker >/dev/null 2>&1; then
+  docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+  docker run -d \
+    --name "${CONTAINER_NAME}" \
+    --restart unless-stopped \
+    --shm-size=2g \
+    -p "${NEKO_PORT}:8080" \
+    -p "52000-52100:52000-52100/udp" \
+    -e "NEKO_SCREEN=${NEKO_SCREEN}" \
+    -e "NEKO_PASSWORD=${USER_PASSWORD}" \
+    -e "NEKO_PASSWORD_ADMIN=${ADMIN_PASSWORD}" \
+    -e "NEKO_WEBRTC_EPR=52000-52100" \
+    -e "NEKO_WEBRTC_NAT1TO1=${NEKO_HOST_IP}" \
+    ghcr.io/m1k1o/neko/chromium:latest
+  STOP_CMD="docker rm -f ${CONTAINER_NAME}"
+else
+  echo "Error: Docker is not installed or not on PATH." >&2
+  exit 1
+fi
 
 echo ""
 echo "Neko shared virtual browser is starting:"
@@ -57,4 +83,4 @@ echo "  Admin password: ${ADMIN_PASSWORD}"
 echo "  Host IP (ICE):  ${NEKO_HOST_IP}"
 echo ""
 echo "To stop:"
-echo "  docker compose -f docker-compose.neko.yml down"
+echo "  ${STOP_CMD}"
